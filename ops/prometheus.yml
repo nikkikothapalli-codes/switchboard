@@ -1,0 +1,21 @@
+global:
+  scrape_interval: 10s
+  evaluation_interval: 10s
+
+scrape_configs:
+  - job_name: switchboard
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["gateway:8080"]
+
+# Useful starting queries:
+#   cache hit rate
+#     sum(rate(switchboard_cache_events_total{event="hit"}[5m]))
+#       / sum(rate(switchboard_cache_events_total{event=~"hit|miss"}[5m]))
+#   spend avoided per hour
+#     sum(rate(switchboard_cost_saved_usd_total[1h])) * 3600
+#   p95 latency by route
+#     histogram_quantile(0.95,
+#       sum by (le, route) (rate(switchboard_request_latency_seconds_bucket[5m])))
+#   failover pressure
+#     sum by (provider) (rate(switchboard_provider_calls_total{outcome="error"}[5m]))

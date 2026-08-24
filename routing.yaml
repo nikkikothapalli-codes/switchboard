@@ -1,0 +1,129 @@
+# Switchboard routing policy.
+#
+# Reloadable at runtime:  curl -XPOST localhost:8080/admin/reload
+# Validate before deploy: switchboard validate routing.yaml
+#
+# Routes are evaluated top to bottom, first match wins — put specific rules
+# above the catch-all. `targets` is an ordered failover chain: index 0 is the
+# primary, and the router walks right on a retryable failure or an open breaker.
+
+version: 1
+
+defaults:
+  timeout_s: 60
+  retries:
+    max_attempts: 3
+    base_delay_ms: 200
+    max_delay_ms: 5000
+    jitter: true
+  cache:
+    enabled: true
+    threshold: 0.95
+    ttl_s: 3600
+
+providers:
+  # --- self-hosted: free per token, so it leads the cheap routes ------------
+  - name: ollama-llama3
+    type: ollama
+    model: llama3.1:8b
+    timeout_s: 120
+    weight: 3
+
+  # --- hosted, metered ------------------------------------------------------
+  - name: openai-mini
+    type: openai
+    model: gpt-4o-mini
+    api_key_env: OPENAI_API_KEY
+    weight: 2
+    cost_per_1k_input: 0.00015
+    cost_per_1k_output: 0.0006
+
+  - name: openai-flagship
+    type: openai
+    model: gpt-4o
+    api_key_env: OPENAI_API_KEY
+    cost_per_1k_input: 0.0025
+    cost_per_1k_output: 0.01
+
+  - name: anthropic-haiku
+    type: anthropic
+    model: claude-3-5-haiku-20241022
+    api_key_env: ANTHROPIC_API_KEY
+    weight: 1
+    cost_per_1k_input: 0.0008
+    cost_per_1k_output: 0.004
+
+  - name: anthropic-sonnet
+    type: anthropic
+    model: claude-3-5-sonnet-20241022
+    api_key_env: ANTHROPIC_API_KEY
+    cost_per_1k_input: 0.003
+    cost_per_1k_output: 0.015
+
+  # --- last resort: never fails, never costs anything, always answers -------
+  - name: static-fallback
+    type: mock
+    model: switchboard-fallback
+    params:
+      text: >-
+        Every upstream provider for this route is currently unavailable.
+        The request was not dropped; retry shortly or check /admin/stats.
+
+routes:
+  # Code generation: cache almost never helps and a stale hit is actively
+  # harmful, so the threshold is tight enough to only catch true duplicates.
+  - name: code
+    match:
+      model: ["*code*", "*coder*"]
+    targets: [anthropic-sonnet, openai-flagship]
+    cache:
+      enabled: true
+      threshold: 0.995
+      ttl_s: 600
+
+  # Batch/offline traffic from tagged keys: send it to the box we already pay
+  # for, fail over to the cheapest hosted model, and cache aggressively.
+  - name: bulk
+    match:
+      key_tags: [batch, internal]
+      max_prompt_tokens: 4000
+    targets: [ollama-llama3, openai-mini, static-fallback]
+    strategy: weighted
+    cache:
+      enabled: true
+      threshold: 0.92
+      ttl_s: 86400
+      namespace: bulk
+
+  # Anything explicitly asking for a flagship model.
+  - name: premium
+    match:
+      model: ["gpt-4o", "gpt-4*", "claude-3-5-sonnet*", "claude-*-opus*"]
+    targets: [openai-flagship, anthropic-sonnet, static-fallback]
+    cache:
+      enabled: true
+      threshold: 0.98
+      ttl_s: 1800
+
+  # Catch-all.
+  - name: default
+    targets: [openai-mini, anthropic-haiku, ollama-llama3, static-fallback]
+    cache:
+      enabled: true
+      threshold: 0.95
+      ttl_s: 3600
+
+api_keys:
+  - key: env:SWITCHBOARD_KEY_APP
+    name: web-app
+    tags: [production]
+    rpm: 600
+    burst: 120
+    daily_budget_usd: 50
+
+  - key: env:SWITCHBOARD_KEY_BATCH
+    name: nightly-batch
+    tags: [batch, internal]
+    rpm: 120
+    burst: 240
+    daily_budget_usd: 15

@@ -1,0 +1,54 @@
+# `docker compose up` boots a working gateway with no API keys at all:
+# the demo policy routes to in-process mock providers.
+#
+#   dashboard   http://localhost:8080/dashboard
+#   docs        http://localhost:8080/docs
+#   prometheus  http://localhost:9090   (profile: observability)
+#
+# To use real providers, drop your keys in .env and set
+# SWITCHBOARD_CONFIG_PATH=routing.yaml.
+
+services:
+  gateway:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      SWITCHBOARD_CONFIG_PATH: ${SWITCHBOARD_CONFIG_PATH:-routing.demo.yaml}
+      SWITCHBOARD_REDIS_URL: redis://redis:6379/0
+      SWITCHBOARD_JSON_LOGS: "true"
+      SWITCHBOARD_LOG_LEVEL: info
+      # Optional — absent keys simply leave those providers unusable.
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      SWITCHBOARD_OLLAMA_BASE_URL: ${SWITCHBOARD_OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+    volumes:
+      - ./routing.yaml:/app/routing.yaml:ro
+      - ./routing.demo.yaml:/app/routing.demo.yaml:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  prometheus:
+    image: prom/prometheus:latest
+    profiles: ["observability"]
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./ops/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    depends_on:
+      - gateway

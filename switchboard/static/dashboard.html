@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Switchboard — live</title>
+<style>
+  :root {
+    color-scheme: light;
+    --plane: #f9f9f7;
+    --surface-1: #fcfcfb;
+    --text-primary: #0b0b0b;
+    --text-secondary: #52514e;
+    --text-muted: #898781;
+    --grid: #e1e0d9;
+    --axis: #c3c2b7;
+    --border: rgba(11, 11, 11, 0.10);
+    --series-1: #2a78d6;
+    --series-2: #eb6834;
+    --series-3: #1baf7a;
+    --series-4: #eda100;
+    --series-5: #e87ba4;
+    --good: #0ca30c;
+    --warning: #fab219;
+    --critical: #d03b3b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --plane: #0d0d0d;
+      --surface-1: #1a1a19;
+      --text-primary: #ffffff;
+      --text-secondary: #c3c2b7;
+      --text-muted: #898781;
+      --grid: #2c2c2a;
+      --axis: #383835;
+      --border: rgba(255, 255, 255, 0.10);
+      --series-1: #3987e5;
+      --series-2: #d95926;
+      --series-3: #199e70;
+      --series-4: #c98500;
+      --series-5: #d55181;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --plane: #0d0d0d;
+    --surface-1: #1a1a19;
+    --text-primary: #ffffff;
+    --text-secondary: #c3c2b7;
+    --grid: #2c2c2a;
+    --axis: #383835;
+    --border: rgba(255, 255, 255, 0.10);
+    --series-1: #3987e5;
+    --series-2: #d95926;
+    --series-3: #199e70;
+    --series-4: #c98500;
+    --series-5: #d55181;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 28px clamp(16px, 4vw, 48px) 64px;
+    background: var(--plane);
+    color: var(--text-primary);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  header { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; margin-bottom: 24px; }
+  h1 { font-size: 20px; margin: 0; letter-spacing: -0.01em; }
+  h2 { font-size: 13px; margin: 0 0 14px; color: var(--text-secondary); font-weight: 600;
+       text-transform: uppercase; letter-spacing: 0.06em; }
+  .sub { color: var(--text-muted); font-size: 13px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); display: inline-block; }
+  .dot.stale { background: var(--critical); }
+
+  .grid { display: grid; gap: 16px; }
+  .tiles { grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); margin-bottom: 16px; }
+  .panels { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
+  .card {
+    background: var(--surface-1); border: 1px solid var(--border);
+    border-radius: 10px; padding: 16px 18px;
+  }
+  .tile .label { font-size: 12px; color: var(--text-muted); letter-spacing: 0.03em; }
+  .tile .value { font-size: 28px; font-weight: 600; margin-top: 6px; letter-spacing: -0.02em; }
+  .tile .foot { font-size: 12px; color: var(--text-secondary); margin-top: 4px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th { text-align: left; font-weight: 600; color: var(--text-muted); font-size: 11px;
+       text-transform: uppercase; letter-spacing: 0.06em; padding: 0 10px 8px 0; }
+  td { padding: 7px 10px 7px 0; border-top: 1px solid var(--grid); color: var(--text-secondary); }
+  td.strong { color: var(--text-primary); }
+  .scroll { overflow-x: auto; }
+  .pill { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600;
+          padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); }
+  .swatch { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px;
+            color: var(--text-secondary); margin-bottom: 10px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .empty { color: var(--text-muted); font-size: 13px; padding: 18px 0; }
+  #tip {
+    position: fixed; pointer-events: none; opacity: 0; transition: opacity .1s;
+    background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px 10px; font-size: 12px; box-shadow: 0 6px 20px rgba(0,0,0,.16);
+    color: var(--text-primary); z-index: 10; white-space: nowrap;
+  }
+  button.toggle {
+    background: none; border: 1px solid var(--border); color: var(--text-secondary);
+    border-radius: 6px; padding: 4px 10px; font: inherit; font-size: 12px; cursor: pointer;
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Switchboard</h1>
+  <span class="sub"><span class="dot" id="live-dot"></span> <span id="status">connecting…</span></span>
+  <span class="sub" id="backend"></span>
+  <span style="margin-left:auto"></span>
+  <button class="toggle" id="table-toggle">Show data table</button>
+</header>
+
+<section class="grid tiles" id="tiles"></section>
+
+<section class="grid panels">
+  <div class="card">
+    <h2>Latency, last requests</h2>
+    <div id="spark"></div>
+  </div>
+  <div class="card">
+    <h2>Traffic by provider</h2>
+    <div class="legend" id="provider-legend"></div>
+    <div id="bars"></div>
+  </div>
+</section>
+
+<section class="grid panels" style="margin-top:16px">
+  <div class="card">
+    <h2>Provider health</h2>
+    <div id="breakers"></div>
+  </div>
+  <div class="card">
+    <h2>Recent requests</h2>
+    <div class="scroll"><table id="recent"></table></div>
+  </div>
+</section>
+
+<section class="card" id="table-view" style="margin-top:16px; display:none">
+  <h2>Data table — providers</h2>
+  <div class="scroll"><table id="provider-table"></table></div>
+</section>
+
+<div id="tip" role="status"></div>
+
+<script>
+(() => {
+  const SERIES = ["--series-1","--series-2","--series-3","--series-4","--series-5"];
+  const tip = document.getElementById("tip");
+  const fmtUsd = v => "$" + (v < 1 ? v.toFixed(4) : v.toFixed(2));
+  const fmtPct = v => (v * 100).toFixed(1) + "%";
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+  // Colour follows the provider name, not its rank, so a provider dropping out
+  // of the window never repaints the others.
+  const assigned = new Map();
+  function colorFor(name) {
+    if (!assigned.has(name)) assigned.set(name, SERIES[assigned.size % SERIES.length]);
+    return `var(${assigned.get(name)})`;
+  }
+
+  function showTip(evt, html) {
+    tip.innerHTML = html;
+    tip.style.opacity = "1";
+    const pad = 14;
+    const x = Math.min(evt.clientX + pad, window.innerWidth - tip.offsetWidth - 8);
+    tip.style.left = x + "px";
+    tip.style.top = (evt.clientY - tip.offsetHeight - 10) + "px";
+  }
+  const hideTip = () => (tip.style.opacity = "0");
+
+  function tiles(s, cache) {
+    const items = [
+      { label: "Requests (window)", value: s.requests, foot: `${s.window || 0} most recent` },
+      { label: "Cache hit rate", value: fmtPct(s.cache_hit_rate),
+        foot: `${cache.hits} / ${cache.lookups} lookups · ${esc(cache.embedder || "-")}` },
+      { label: "p95 latency", value: Math.round(s.p95_latency_ms) + " ms",
+        foot: `p50 ${Math.round(s.p50_latency_ms)} ms` },
+      { label: "Spend (window)", value: fmtUsd(s.cost_usd), foot: `${s.tokens.toLocaleString()} tokens` },
+      { label: "Avoided by cache", value: fmtUsd(s.cost_saved_usd),
+        foot: s.cost_usd + s.cost_saved_usd > 0
+          ? fmtPct(s.cost_saved_usd / (s.cost_usd + s.cost_saved_usd)) + " of would-be spend"
+          : "no traffic yet" },
+      { label: "Error rate", value: fmtPct(s.error_rate), foot: "non-2xx from the gateway" },
+    ];
+    document.getElementById("tiles").innerHTML = items.map(i => `
+      <div class="card tile">
+        <div class="label">${i.label}</div>
+        <div class="value">${i.value}</div>
+        <div class="foot">${i.foot}</div>
+      </div>`).join("");
+  }
+
+  // Single series: no legend box, the panel title names it. 2px line, 8px
+  // hover markers, recessive grid, direct label on the latest point only.
+  function sparkline(recent) {
+    const host = document.getElementById("spark");
+    const points = recent.slice().reverse().map(r => r.latency_ms);
+    if (points.length < 2) {
+      host.innerHTML = '<div class="empty">Waiting for requests…</div>';
+      return;
+    }
+    const W = 520, H = 150, PAD = { t: 12, r: 44, b: 20, l: 40 };
+    const max = Math.max(...points) * 1.15 || 1;
+    const x = i => PAD.l + (i / (points.length - 1)) * (W - PAD.l - PAD.r);
+    const y = v => H - PAD.b - (v / max) * (H - PAD.t - PAD.b);
+    const path = points.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
+    const ticks = [0, max / 2, max].map(v =>
+      `<line x1="${PAD.l}" x2="${W - PAD.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)" stroke-width="1"/>
+       <text x="${PAD.l - 8}" y="${y(v) + 4}" text-anchor="end" font-size="10" fill="var(--text-muted)">${Math.round(v)}</text>`).join("");
+    const dots = points.map((v, i) => {
+      const r = recent[recent.length - 1 - i];
+      return `<circle cx="${x(i)}" cy="${y(v)}" r="8" fill="transparent"
+        data-tip="${esc(r.provider)} · ${esc(r.route)}&lt;br&gt;${v.toFixed(1)} ms · cache ${esc(r.cache)}"/>`;
+    }).join("");
+    const last = points[points.length - 1];
+    host.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img"
+        aria-label="Latency in milliseconds for the ${points.length} most recent requests">
+      ${ticks}
+      <path d="${path}" fill="none" stroke="var(--series-1)" stroke-width="2"
+            stroke-linejoin="round" stroke-linecap="round"/>
+      <circle cx="${x(points.length - 1)}" cy="${y(last)}" r="3.5" fill="var(--series-1)"
+              stroke="var(--surface-1)" stroke-width="2"/>
+      <text x="${x(points.length - 1) + 8}" y="${y(last) + 4}" font-size="11"
+            fill="var(--text-secondary)">${last.toFixed(0)} ms</text>
+      ${dots}
+      <text x="${PAD.l}" y="${H - 4}" font-size="10" fill="var(--text-muted)">oldest</text>
+      <text x="${W - PAD.r}" y="${H - 4}" font-size="10" fill="var(--text-muted)" text-anchor="end">newest</text>
+    </svg>`;
+    host.querySelectorAll("circle[data-tip]").forEach(c => {
+      c.addEventListener("mousemove", e => showTip(e, c.dataset.tip));
+      c.addEventListener("mouseleave", hideTip);
+    });
+  }
+
+  // Horizontal bars: rank by magnitude, 4px rounded data-end, direct value
+  // labels (so identity is never colour-alone), 2px surface gap between bars.
+  function bars(byProvider) {
+    const host = document.getElementById("bars");
+    const rows = Object.entries(byProvider).sort((a, b) => b[1].requests - a[1].requests);
+    if (!rows.length) { host.innerHTML = '<div class="empty">No traffic in the window yet.</div>';
+      document.getElementById("provider-legend").innerHTML = ""; return; }
+    const max = Math.max(...rows.map(r => r[1].requests));
+    document.getElementById("provider-legend").innerHTML = rows.map(([name]) =>
+      `<span><i class="swatch" style="background:${colorFor(name)}"></i>${esc(name)}</span>`).join("");
+    host.innerHTML = rows.map(([name, v]) => `
+      <div style="margin-bottom:10px" data-tip="${esc(name)}&lt;br&gt;${v.requests} requests · ${v.errors} errors&lt;br&gt;avg ${v.avg_latency_ms} ms · ${fmtUsd(v.cost_usd)}">
+        <div style="display:flex; justify-content:space-between; font-size:12px; color:var(--text-secondary)">
+          <span>${esc(name)}</span><span>${v.requests} · ${v.avg_latency_ms} ms</span>
+        </div>
+        <div style="height:10px; margin-top:4px; background:var(--grid); border-radius:4px; overflow:hidden">
+          <div style="height:100%; width:${(v.requests / max) * 100}%; background:${colorFor(name)};
+                      border-radius:4px; box-shadow:0 0 0 2px var(--surface-1) inset"></div>
+        </div>
+      </div>`).join("");
+    host.querySelectorAll("[data-tip]").forEach(el => {
+      el.addEventListener("mousemove", e => showTip(e, el.dataset.tip));
+      el.addEventListener("mouseleave", hideTip);
+    });
+    document.getElementById("provider-table").innerHTML = `
+      <thead><tr><th>Provider</th><th>Requests</th><th>Errors</th><th>Avg latency</th><th>Cost</th></tr></thead>
+      <tbody>${rows.map(([n, v]) => `<tr><td class="strong">${esc(n)}</td><td>${v.requests}</td>
+        <td>${v.errors}</td><td>${v.avg_latency_ms} ms</td><td>${fmtUsd(v.cost_usd)}</td></tr>`).join("")}</tbody>`;
+  }
+
+  // Status is icon + label + colour, never colour alone.
+  const STATUS = {
+    closed:    { icon: "●", label: "healthy",   color: "var(--good)" },
+    half_open: { icon: "◑", label: "probing",   color: "var(--warning)" },
+    open:      { icon: "✕", label: "tripped",   color: "var(--critical)" },
+  };
+  function breakers(map) {
+    const host = document.getElementById("breakers");
+    const rows = Object.entries(map);
+    if (!rows.length) { host.innerHTML = '<div class="empty">No provider calls yet.</div>'; return; }
+    host.innerHTML = `<table><thead><tr><th>Provider</th><th>State</th><th>Success</th>
+      <th>Fail</th><th>Reopens</th></tr></thead><tbody>${rows.map(([name, b]) => {
+        const s = STATUS[b.state] || STATUS.closed;
+        return `<tr><td class="strong">${esc(name)}</td>
+          <td><span class="pill" style="color:${s.color}">${s.icon} ${s.label}</span></td>
+          <td>${b.total_successes}</td><td>${b.total_failures}</td>
+          <td>${b.state === "open" ? b.reopens_in_s + "s" : "—"}</td></tr>`;
+      }).join("")}</tbody></table>`;
+  }
+
+  function recentTable(recent) {
+    const host = document.getElementById("recent");
+    if (!recent.length) { host.innerHTML = ""; return; }
+    host.innerHTML = `<thead><tr><th>Time</th><th>Route</th><th>Provider</th>
+      <th>Cache</th><th>Latency</th><th>Cost</th></tr></thead>
+      <tbody>${recent.slice(0, 12).map(r => `<tr>
+        <td>${new Date(r.ts * 1000).toLocaleTimeString()}</td>
+        <td class="strong">${esc(r.route)}</td>
+        <td>${esc(r.provider)}</td>
+        <td>${r.cache === "hit"
+              ? '<span class="pill" style="color:var(--good)">● hit</span>'
+              : esc(r.cache)}</td>
+        <td>${r.latency_ms.toFixed(1)} ms</td>
+        <td>${fmtUsd(r.cost_usd)}</td></tr>`).join("")}</tbody>`;
+  }
+
+  document.getElementById("table-toggle").addEventListener("click", e => {
+    const view = document.getElementById("table-view");
+    const open = view.style.display === "none";
+    view.style.display = open ? "block" : "none";
+    e.target.textContent = open ? "Hide data table" : "Show data table";
+  });
+
+  async function refresh() {
+    try {
+      const res = await fetch("/admin/stats?limit=40", { headers: { accept: "application/json" } });
+      if (!res.ok) throw new Error(res.status);
+      const data = await res.json();
+      tiles(data.summary, data.cache);
+      sparkline(data.recent);
+      bars(data.summary.by_provider);
+      breakers(data.breakers);
+      recentTable(data.recent);
+      document.getElementById("status").textContent =
+        `live · updated ${new Date().toLocaleTimeString()}`;
+      document.getElementById("backend").textContent = `state: ${data.state_backend}`;
+      document.getElementById("live-dot").classList.remove("stale");
+    } catch (err) {
+      document.getElementById("status").textContent = "gateway unreachable — retrying";
+      document.getElementById("live-dot").classList.add("stale");
+    }
+  }
+
+  refresh();
+  setInterval(refresh, 3000);
+})();
+</script>
+</body>
+</html>

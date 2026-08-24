@@ -1,0 +1,82 @@
+# Zero-credential demo policy — this is what `docker compose up` runs.
+#
+# Every target is an in-process mock, so the gateway is fully exercisable with
+# no API keys: routing, semantic caching, retries, failover, breakers, budgets
+# and the live dashboard all behave exactly as they do in production.
+#
+# `demo-flaky` fails its first two calls and then recovers, which is what makes
+# the retry-then-failover path visible on /dashboard within seconds of booting.
+
+version: 1
+
+defaults:
+  timeout_s: 30
+  retries:
+    max_attempts: 3
+    base_delay_ms: 50
+    max_delay_ms: 1000
+    jitter: true
+  cache:
+    enabled: true
+    threshold: 0.93
+    ttl_s: 900
+
+providers:
+  - name: demo-fast
+    type: mock
+    model: demo-fast-8b
+    weight: 3
+    params:
+      latency_ms: 40
+    cost_per_1k_input: 0.00015
+    cost_per_1k_output: 0.0006
+
+  - name: demo-flaky
+    type: mock
+    model: demo-flaky-70b
+    weight: 1
+    params:
+      latency_ms: 120
+      fail_times: 2
+      fail_status: 503
+    cost_per_1k_input: 0.003
+    cost_per_1k_output: 0.015
+
+  - name: demo-fallback
+    type: mock
+    model: demo-fallback
+    params:
+      text: "Served by the always-available fallback target."
+
+routes:
+  - name: premium
+    match:
+      model: ["gpt-4*", "claude-*"]
+    targets: [demo-flaky, demo-fast, demo-fallback]
+    cache:
+      enabled: true
+      threshold: 0.97
+      ttl_s: 600
+
+  - name: default
+    targets: [demo-fast, demo-fallback]
+    cache:
+      enabled: true
+      threshold: 0.93
+      ttl_s: 900
+
+require_auth: true
+
+api_keys:
+  - key: sk-demo-team
+    name: demo-team
+    tags: [production]
+    rpm: 600
+    burst: 600
+    daily_budget_usd: 5
+
+  - key: sk-demo-batch
+    name: demo-batch
+    tags: [batch, internal]
+    rpm: 60
+    burst: 30
